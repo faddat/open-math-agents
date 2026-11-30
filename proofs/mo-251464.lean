@@ -1,269 +1,254 @@
 import OMAStatements.S_mo_251464
 
-namespace Mo251464Proof
+-- Credit: @faddat
 
-open MvPolynomial Ideal
+open MvPolynomial
 
-private lemma isPrime_span_X_image {σ : Type*} (s : Set σ) :
-    (Ideal.span (MvPolynomial.X '' s : Set (MvPolynomial σ ℚ))).IsPrime := by
-  let p : σ → Prop := (· ∉ s)
-  let φ : MvPolynomial σ ℚ →ₐ[ℚ] MvPolynomial {i // p i} ℚ :=
-    MvPolynomial.killCompl Subtype.val_injective
-  have hker : Ideal.span (MvPolynomial.X '' s : Set (MvPolynomial σ ℚ)) = RingHom.ker φ.toRingHom := by
-    ext x
-    rw [RingHom.mem_ker, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, MvPolynomial.mem_ideal_span_X_image]
-    constructor
-    · intro hx
-      ext u
-      rw [MvPolynomial.coeff_killCompl, MvPolynomial.coeff_zero]
-      by_contra hne
-      have hm : Finsupp.mapDomain Subtype.val u ∈ x.support := MvPolynomial.mem_support_iff.mpr hne
-      rcases hx _ hm with ⟨i, his, hmi⟩
-      have hi_mem : i ∉ Set.range (Subtype.val : {j // p j} → σ) := by
-        rintro ⟨⟨j, hj⟩, rfl⟩
-        exact hj his
-      rw [Finsupp.mapDomain_of_notMem_range _ _ hi_mem] at hmi
-      exact hmi rfl
-    · intro hx m hm
-      by_contra hall
-      push Not at hall
-      let u : {i // p i} →₀ ℕ := m.subtypeDomain p
-      have hmap : Finsupp.mapDomain Subtype.val u = m := by
-        ext i
-        by_cases hi : p i
-        · exact (Finsupp.mapDomain_apply Subtype.val_injective u ⟨i, hi⟩).trans rfl
-        · have his : i ∈ s := by simpa [p] using hi
-          have hi_rng : i ∉ Set.range (Subtype.val : {j // p j} → σ) := by
-            rintro ⟨⟨j, hj⟩, rfl⟩
-            exact hj his
-          rw [Finsupp.mapDomain_of_notMem_range _ _ hi_rng, hall i his]
-      have hc : MvPolynomial.coeff u (φ x) = MvPolynomial.coeff m x := by
-        rw [MvPolynomial.coeff_killCompl, hmap]
-      rw [hx, MvPolynomial.coeff_zero] at hc
-      exact (MvPolynomial.mem_support_iff.mp hm) hc.symm
-  rw [hker]
-  exact RingHom.ker_isPrime _
+/-- Modulo an ideal containing all `X i - g i`, every polynomial is congruent to its
+image under the substitution `X i ↦ g i`. -/
+theorem OMA.aux_sub_mem (p : Ideal (MvPolynomial (Fin 3) ℚ))
+    (g : Fin 3 → MvPolynomial (Fin 3) ℚ) (hg : ∀ i, X i - g i ∈ p)
+    (f : MvPolynomial (Fin 3) ℚ) : f - aeval g f ∈ p := by
+  induction f using MvPolynomial.induction_on with
+  | C a => simp [MvPolynomial.algebraMap_eq]
+  | add f1 f2 h1 h2 =>
+    have := p.add_mem h1 h2
+    convert this using 1
+    simp only [map_add]
+    ring
+  | mul_X f i h =>
+    have := p.add_mem (p.mul_mem_right (X i) h) (p.mul_mem_left (aeval g f) (hg i))
+    convert this using 1
+    simp only [map_mul, aeval_X]
+    ring
 
-private lemma height_le_one_of_le_eval_zero (J : Ideal (MvPolynomial (Fin 3) ℚ))
-    (g : MvPolynomial (Fin 3) ℚ) (v : Fin 3 → ℚ) (hJg : J ≤ Ideal.span {g})
-    (hv : MvPolynomial.eval v g = 0) : J.height ≤ 1 := by
-  have hnu : ¬ IsUnit g := by
-    rintro ⟨u, hu⟩
-    have h01 : MvPolynomial.eval v ((u : MvPolynomial (Fin 3) ℚ) * (u⁻¹ : (MvPolynomial (Fin 3) ℚ)ˣ)) =
-        MvPolynomial.eval v (1 : MvPolynomial (Fin 3) ℚ) := by
-      rw [Units.mul_inv]
-    rw [map_mul, hu, hv, zero_mul, map_one] at h01
-    norm_num at h01
-  have hne : Ideal.span ({g} : Set (MvPolynomial (Fin 3) ℚ)) ≠ ⊤ := by
-    rwa [ne_eq, Ideal.span_singleton_eq_top]
-  obtain ⟨P, hP⟩ := Ideal.nonempty_minimalPrimes hne
-  have hP1 : P.height ≤ 1 := by
-    have hle := Ideal.height_le_card_of_mem_minimalPrimes_span_finset (p := P) (s := {g}) (by simpa using hP)
-    simpa using hle
-  have hspan1 : (Ideal.span ({g} : Set (MvPolynomial (Fin 3) ℚ))).height ≤ 1 := by
-    rw [Ideal.height_eq_inf_minimalPrimes]
-    exact (iInf₂_le P hP).trans hP1
-  exact (Ideal.height_mono hJg).trans hspan1
-
-theorem disproof : ¬ (∀ (k : Type) [Field k] (m n : ℕ) (f : Fin n → MvPolynomial (Fin m) k),
-    0 < n → (Ideal.span (Set.range f)).height = (n : ℕ∞) →
-    ∃ l : Fin n, (Ideal.span (f '' {i | i ≠ l})).height = ((n - 1 : ℕ) : ℕ∞)) := by
-  intro hmain
-  let Y : MvPolynomial (Fin 3) ℚ := MvPolynomial.X 0
-  let Z : MvPolynomial (Fin 3) ℚ := MvPolynomial.X 1
-  let W : MvPolynomial (Fin 3) ℚ := MvPolynomial.X 2
-  let a : MvPolynomial (Fin 3) ℚ := 1 + W
-  let b : MvPolynomial (Fin 3) ℚ := 1 + Z * a
-  let c : MvPolynomial (Fin 3) ℚ := 1 + Y * a * b
-  let f : Fin 3 → MvPolynomial (Fin 3) ℚ := ![a * b * Y, a * c * Z, b * c * W]
-  let I : Ideal (MvPolynomial (Fin 3) ℚ) := Ideal.span (Set.range f)
-  let P0 : Ideal (MvPolynomial (Fin 3) ℚ) := ⊥
-  let P1 : Ideal (MvPolynomial (Fin 3) ℚ) := Ideal.span (MvPolynomial.X '' ({0} : Set (Fin 3)))
-  let P2 : Ideal (MvPolynomial (Fin 3) ℚ) := Ideal.span (MvPolynomial.X '' ({0, 1} : Set (Fin 3)))
-  let P3 : Ideal (MvPolynomial (Fin 3) ℚ) := Ideal.span (MvPolynomial.X '' ({0, 1, 2} : Set (Fin 3)))
-  have : P0.IsPrime := Ideal.isPrime_bot
-  have : P1.IsPrime := isPrime_span_X_image {0}
-  have : P2.IsPrime := isPrime_span_X_image {0, 1}
-  have : P3.IsPrime := isPrime_span_X_image {0, 1, 2}
-  have h01 : P0 < P1 := by
+/-- A prime of `ℚ[X₀,X₁,X₂]` containing the three variables has height at least `3`. -/
+theorem OMA.aux_height (p : Ideal (MvPolynomial (Fin 3) ℚ)) [p.IsPrime]
+    (h0 : (X 0 : MvPolynomial (Fin 3) ℚ) ∈ p) (h1 : (X 1 : MvPolynomial (Fin 3) ℚ) ∈ p)
+    (h2 : (X 2 : MvPolynomial (Fin 3) ℚ) ∈ p) : 3 ≤ p.height := by
+  let g1 : Fin 3 → MvPolynomial (Fin 3) ℚ := ![0, X 1, X 2]
+  let g2 : Fin 3 → MvPolynomial (Fin 3) ℚ := ![0, 0, X 2]
+  let φ1 : MvPolynomial (Fin 3) ℚ →+* MvPolynomial (Fin 3) ℚ := (aeval g1).toRingHom
+  let φ2 : MvPolynomial (Fin 3) ℚ →+* MvPolynomial (Fin 3) ℚ := (aeval g2).toRingHom
+  have hφ1 : ∀ f, φ1 f = aeval g1 f := fun f => rfl
+  have hφ2 : ∀ f, φ2 f = aeval g2 f := fun f => rfl
+  have : (RingHom.ker φ1).IsPrime := RingHom.ker_isPrime φ1
+  have : (RingHom.ker φ2).IsPrime := RingHom.ker_isPrime φ2
+  have hq1 : (⊥ : Ideal (MvPolynomial (Fin 3) ℚ)) < RingHom.ker φ1 := by
     refine lt_of_le_of_ne bot_le ?_
-    intro heq
-    have hX : Y ∈ P0 := heq.symm ▸ Ideal.subset_span ⟨0, rfl, rfl⟩
-    exact MvPolynomial.X_ne_zero 0 (Ideal.mem_bot.mp hX)
-  have h12 : P1 < P2 := by
-    refine lt_of_le_of_ne (Ideal.span_mono (Set.image_mono (by simp))) ?_
-    intro heq
-    have hZ : Z ∈ P1 := heq.symm ▸ Ideal.subset_span ⟨1, by simp, rfl⟩
-    have heval0 : P1 ≤ RingHom.ker (MvPolynomial.eval ![0, 1, 0]) := by
-      rw [Ideal.span_le]
-      rintro _ ⟨i, hi, rfl⟩
-      simp only [Set.mem_singleton_iff] at hi
-      subst hi
-      simp [RingHom.mem_ker]
-    have hv := RingHom.mem_ker.mp (heval0 hZ)
-    simp [Z] at hv
-  have h23 : P2 < P3 := by
-    refine lt_of_le_of_ne (Ideal.span_mono (Set.image_mono (by simp))) ?_
-    intro heq
-    have hW : W ∈ P2 := heq.symm ▸ Ideal.subset_span ⟨2, by simp, rfl⟩
-    have heval0 : P2 ≤ RingHom.ker (MvPolynomial.eval ![0, 0, 1]) := by
-      rw [Ideal.span_le]
-      rintro _ ⟨i, hi, rfl⟩
-      simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hi
-      rcases hi with rfl | rfl <;> simp [RingHom.mem_ker]
-    have hv := RingHom.mem_ker.mp (heval0 hW)
-    simp [W] at hv
-  have hP3_ge : (3 : ℕ∞) ≤ P3.height := by
-    have h1 : (1 : ℕ∞) ≤ P1.height := (add_le_add (zero_le : (0 : ℕ∞) ≤ P0.height) le_rfl).trans (Ideal.height_add_one_le_of_lt_of_isPrime h01)
-    have h2 : (2 : ℕ∞) ≤ P2.height := (add_le_add h1 le_rfl).trans (Ideal.height_add_one_le_of_lt_of_isPrime h12)
-    exact (add_le_add h2 le_rfl).trans (Ideal.height_add_one_le_of_lt_of_isPrime h23)
-  have hP3_le : P3.height ≤ 3 := by
-    have hP3_eq : P3 = Ideal.span (({Y, Z, W} : Finset (MvPolynomial (Fin 3) ℚ)) : Set (MvPolynomial (Fin 3) ℚ)) := by
-      apply congrArg Ideal.span
-      ext p
-      simp only [Set.mem_image, Set.mem_insert_iff, Set.mem_singleton_iff, Finset.coe_insert,
-        Finset.coe_singleton, Y, Z, W]
-      constructor
-      · rintro ⟨i, rfl | rfl | rfl, rfl⟩ <;> simp
-      · rintro (rfl | rfl | rfl) <;> [exact ⟨0, by simp⟩; exact ⟨1, by simp⟩; exact ⟨2, by simp⟩]
-    have hP3_min : P3 ∈ P3.minimalPrimes := by simp [Ideal.minimalPrimes_eq_subsingleton_self]
-    have hcard : P3.height ≤ (({Y, Z, W} : Finset (MvPolynomial (Fin 3) ℚ)).card : ℕ∞) := by
-      apply Ideal.height_le_card_of_mem_minimalPrimes_span_finset
-      rwa [← hP3_eq]
-    refine hcard.trans ?_
-    norm_cast
-    exact Finset.card_le_three
-  have hIP3 : I ≤ P3 := by
+    intro e
+    have hm : (X 0 : MvPolynomial (Fin 3) ℚ) ∈ RingHom.ker φ1 := by
+      simp [RingHom.mem_ker, hφ1, g1]
+    rw [← e] at hm
+    simp at hm
+  have hq12 : RingHom.ker φ1 < RingHom.ker φ2 := by
+    refine lt_of_le_of_ne ?_ ?_
+    · intro f hf
+      have hg : ∀ i, X i - g1 i ∈ RingHom.ker φ2 := by
+        intro i
+        fin_cases i <;> simp [RingHom.mem_ker, hφ2, g1, g2]
+      have := OMA.aux_sub_mem (RingHom.ker φ2) g1 hg f
+      rw [RingHom.mem_ker, hφ1] at hf
+      rw [hf, sub_zero] at this
+      exact this
+    · intro e
+      have hm : (X 1 : MvPolynomial (Fin 3) ℚ) ∈ RingHom.ker φ2 := by
+        simp [RingHom.mem_ker, hφ2, g2]
+      rw [← e] at hm
+      simp [RingHom.mem_ker, hφ1, g1] at hm
+  have hq2p : RingHom.ker φ2 < p := by
+    refine lt_of_le_of_ne ?_ ?_
+    · intro f hf
+      have hg : ∀ i, X i - g2 i ∈ p := by
+        intro i
+        fin_cases i <;> simp [g2, h0, h1]
+      have := OMA.aux_sub_mem p g2 hg f
+      rw [RingHom.mem_ker, hφ2] at hf
+      rw [hf, sub_zero] at this
+      exact this
+    · intro e
+      have hm : (X 2 : MvPolynomial (Fin 3) ℚ) ∈ RingHom.ker φ2 := by
+        rw [e]; exact h2
+      simp [RingHom.mem_ker, hφ2, g2] at hm
+  have e1 := Ideal.height_add_one_le_of_lt_of_isPrime hq1
+  have e2 := Ideal.height_add_one_le_of_lt_of_isPrime hq12
+  have e3 := Ideal.height_add_one_le_of_lt_of_isPrime hq2p
+  have a1 : (1 : ℕ∞) ≤ (RingHom.ker φ1).height := le_trans le_add_self e1
+  have a2 : (2 : ℕ∞) ≤ (RingHom.ker φ2).height := by
+    refine le_trans ?_ e2
+    calc (2 : ℕ∞) = 1 + 1 := by norm_num
+      _ ≤ _ := by gcongr
+  refine le_trans ?_ e3
+  calc (3 : ℕ∞) = 2 + 1 := by norm_num
+    _ ≤ _ := by gcongr
+
+theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_251464.main) := by
+  intro h
+  let a : MvPolynomial (Fin 3) ℚ := 1 + X 2
+  let b : MvPolynomial (Fin 3) ℚ := 1 + X 1 * a
+  let c : MvPolynomial (Fin 3) ℚ := 1 + X 0 * a * b
+  let f : Fin 3 → MvPolynomial (Fin 3) ℚ := ![a * b * X 0, a * c * X 1, b * c * X 2]
+  have hf0 : f 0 = a * b * X 0 := rfl
+  have hf1 : f 1 = a * c * X 1 := rfl
+  have hf2 : f 2 = b * c * X 2 := rfl
+  -- the three common-factor polynomials are not units
+  have ha : ¬ IsUnit a := by
+    intro hu
+    have := hu.map (eval (![0, 0, -1] : Fin 3 → ℚ))
+    simp [a] at this
+  have hb : ¬ IsUnit b := by
+    intro hu
+    have := hu.map (eval (![0, 1, -2] : Fin 3 → ℚ))
+    simp [a, b] at this
+    norm_num at this
+  have hc : ¬ IsUnit c := by
+    intro hu
+    have := hu.map (eval (![-1, 0, 0] : Fin 3 → ℚ))
+    simp [a, b, c] at this
+  -- key: a prime containing all f i contains the variables
+  have key : ∀ p : Ideal (MvPolynomial (Fin 3) ℚ), p.IsPrime → (∀ i, f i ∈ p) →
+      (X 0 : MvPolynomial (Fin 3) ℚ) ∈ p ∧ (X 1 : MvPolynomial (Fin 3) ℚ) ∈ p ∧
+      (X 2 : MvPolynomial (Fin 3) ℚ) ∈ p := by
+    intro p hp hfp
+    have h1p : (1 : MvPolynomial (Fin 3) ℚ) ∉ p := fun h1 => hp.ne_top ((Ideal.eq_top_iff_one p).2 h1)
+    have m0 := hfp 0
+    have m1 := hfp 1
+    have m2 := hfp 2
+    rw [hf0] at m0
+    rw [hf1] at m1
+    rw [hf2] at m2
+    have nac : a ∈ p → c ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h2 (p.mul_mem_left (X 0 * b) h1)
+      convert this using 1
+      simp only [c]; ring
+    have nbc : b ∈ p → c ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h2 (p.mul_mem_left (X 0 * a) h1)
+      convert this using 1
+      simp only [c]; ring
+    have nab : a ∈ p → b ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h2 (p.mul_mem_left (X 1) h1)
+      convert this using 1
+      simp only [b]; ring
+    have naW : a ∈ p → (X 2 : MvPolynomial (Fin 3) ℚ) ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h1 h2
+      convert this using 1
+      simp only [a]; ring
+    have nbZ : b ∈ p → (X 1 : MvPolynomial (Fin 3) ℚ) ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h1 (p.mul_mem_right a h2)
+      convert this using 1
+      simp only [b]; ring
+    have ncY : c ∈ p → (X 0 : MvPolynomial (Fin 3) ℚ) ∈ p → False := by
+      intro h1 h2
+      apply h1p
+      have := p.sub_mem h1 (p.mul_mem_right (a * b) h2)
+      convert this using 1
+      simp only [c]; ring
+    have na : a ∉ p := by
+      intro h1
+      rcases hp.mem_or_mem m2 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact nab h1 h3
+        · exact nac h1 h3
+      · exact naW h1 h2
+    have nb : b ∉ p := by
+      intro h1
+      rcases hp.mem_or_mem m1 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact na h3
+        · exact nbc h1 h3
+      · exact nbZ h1 h2
+    have nc : c ∉ p := by
+      intro h1
+      rcases hp.mem_or_mem m0 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact na h3
+        · exact nb h3
+      · exact ncY h1 h2
+    refine ⟨?_, ?_, ?_⟩
+    · rcases hp.mem_or_mem m0 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact absurd h3 na
+        · exact absurd h3 nb
+      · exact h2
+    · rcases hp.mem_or_mem m1 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact absurd h3 na
+        · exact absurd h3 nc
+      · exact h2
+    · rcases hp.mem_or_mem m2 with h2 | h2
+      · rcases hp.mem_or_mem h2 with h3 | h3
+        · exact absurd h3 nb
+        · exact absurd h3 nc
+      · exact h2
+  -- the ideal generated by the f i is proper
+  have hle : Ideal.span (Set.range f) ≤
+      RingHom.ker (eval (0 : Fin 3 → ℚ) : MvPolynomial (Fin 3) ℚ →+* ℚ) := by
     rw [Ideal.span_le]
     rintro _ ⟨i, rfl⟩
-    fin_cases i
-    · exact P3.mul_mem_left (a * b) (Ideal.subset_span ⟨0, by simp, rfl⟩)
-    · exact P3.mul_mem_left (a * c) (Ideal.subset_span ⟨1, by simp, rfl⟩)
-    · exact P3.mul_mem_left (b * c) (Ideal.subset_span ⟨2, by simp, rfl⟩)
-  have hI_le : I.height ≤ 3 := (Ideal.height_mono hIP3).trans hP3_le
-  have hI_ge : (3 : ℕ∞) ≤ I.height := by
-    rw [Ideal.height_eq_inf_minimalPrimes]
-    refine le_iInf₂ fun P hP => ?_
-    have hP_prime : P.IsPrime := hP.isPrime
-    have hIP : I ≤ P := hP.le
-    have hf0 : a * b * Y ∈ P := hIP (Ideal.subset_span ⟨0, rfl⟩)
-    have hf1 : a * c * Z ∈ P := hIP (Ideal.subset_span ⟨1, rfl⟩)
-    have hf2 : b * c * W ∈ P := hIP (Ideal.subset_span ⟨2, rfl⟩)
-    have ha_nmem : a ∉ P := by
-      intro ha
-      have hb_nmem : b ∉ P := by
-        intro hb
-        have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = b - Z * a := by simp [b]
-          rw [this]
-          exact P.sub_mem hb (P.mul_mem_left Z ha)
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-      have hc_nmem : c ∉ P := by
-        intro hc
-        have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = c - Y * a * b := by simp [c]
-          rw [this]
-          exact P.sub_mem hc (P.mul_mem_right b (P.mul_mem_left Y ha))
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-      rcases hP_prime.mem_or_mem hf2 with hbc | hW
-      · rcases hP_prime.mem_or_mem hbc with hb | hc
-        · exact hb_nmem hb
-        · exact hc_nmem hc
-      · have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = a - W := by simp [a]
-          rw [this]
-          exact P.sub_mem ha hW
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-    have hb_nmem : b ∉ P := by
-      intro hb
-      have hc_nmem : c ∉ P := by
-        intro hc
-        have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = c - (Y * a) * b := by simp [c, mul_assoc]
-          rw [this]
-          exact P.sub_mem hc (P.mul_mem_left (Y * a) hb)
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-      have hZ_nmem : Z ∉ P := by
-        intro hZ
-        have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = b - Z * a := by simp [b]
-          rw [this]
-          exact P.sub_mem hb (P.mul_mem_right a hZ)
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-      rcases hP_prime.mem_or_mem hf1 with hac | hZ
-      · rcases hP_prime.mem_or_mem hac with ha | hc
-        · exact ha_nmem ha
-        · exact hc_nmem hc
-      · exact hZ_nmem hZ
-    have hc_nmem : c ∉ P := by
-      intro hc
-      have hY_nmem : Y ∉ P := by
-        intro hY
-        have h1 : (1 : MvPolynomial (Fin 3) ℚ) ∈ P := by
-          have : (1 : MvPolynomial (Fin 3) ℚ) = c - Y * (a * b) := by simp [c, mul_assoc]
-          rw [this]
-          exact P.sub_mem hc (P.mul_mem_right (a * b) hY)
-        exact hP_prime.ne_top ((Ideal.eq_top_iff_one P).mpr h1)
-      rcases hP_prime.mem_or_mem hf0 with hab | hY
-      · rcases hP_prime.mem_or_mem hab with ha | hb
-        · exact ha_nmem ha
-        · exact hb_nmem hb
-      · exact hY_nmem hY
-    have hY : Y ∈ P := by
-      rcases hP_prime.mem_or_mem hf0 with hab | hY
-      · rcases hP_prime.mem_or_mem hab with ha | hb
-        · exact absurd ha ha_nmem
-        · exact absurd hb hb_nmem
-      · exact hY
-    have hZ : Z ∈ P := by
-      rcases hP_prime.mem_or_mem hf1 with hac | hZ
-      · rcases hP_prime.mem_or_mem hac with ha | hc
-        · exact absurd ha ha_nmem
-        · exact absurd hc hc_nmem
-      · exact hZ
-    have hW : W ∈ P := by
-      rcases hP_prime.mem_or_mem hf2 with hbc | hW
-      · rcases hP_prime.mem_or_mem hbc with hb | hc
-        · exact absurd hb hb_nmem
-        · exact absurd hc hc_nmem
-      · exact hW
-    have hP3P : P3 ≤ P := by
-      rw [Ideal.span_le]
-      rintro _ ⟨i, hi, rfl⟩
-      fin_cases i <;> assumption
-    exact hP3_ge.trans (Ideal.height_mono hP3P)
-  have hI_height : I.height = (3 : ℕ∞) := le_antisymm hI_le hI_ge
-  obtain ⟨l, hl⟩ := hmain ℚ 3 3 f (by decide) hI_height
-  have hle1 : (Ideal.span (f '' {i | i ≠ l})).height ≤ 1 := by
-    fin_cases l
-    · refine height_le_one_of_le_eval_zero _ c ![-1, 0, 0] ?_ ?_
-      · rw [Ideal.span_le]
-        rintro _ ⟨i, hi, rfl⟩
+    fin_cases i <;> simp [f, RingHom.mem_ker]
+  have hne : Ideal.span (Set.range f) ≠ ⊤ := by
+    intro e
+    rw [e] at hle
+    have : (1 : MvPolynomial (Fin 3) ℚ) ∈
+        RingHom.ker (eval (0 : Fin 3 → ℚ) : MvPolynomial (Fin 3) ℚ →+* ℚ) := hle trivial
+    simp [RingHom.mem_ker] at this
+  -- height of the full ideal is 3
+  have hI : (Ideal.span (Set.range f)).height = ((3 : ℕ) : ℕ∞) := by
+    apply le_antisymm
+    · obtain ⟨p, hp⟩ := Ideal.nonempty_minimalPrimes hne
+      rw [Ideal.height_eq_inf_minimalPrimes]
+      refine (iInf₂_le p hp).trans ?_
+      have hs : ((Finset.univ.image f : Finset (MvPolynomial (Fin 3) ℚ)) : Set _) = Set.range f := by
+        simp
+      rw [← hs] at hp
+      refine (Ideal.height_le_card_of_mem_minimalPrimes_span_finset hp).trans ?_
+      have : (Finset.univ.image f).card ≤ 3 := by
+        simpa using (Finset.card_image_le (s := (Finset.univ : Finset (Fin 3))) (f := f))
+      exact_mod_cast this
+    · rw [Ideal.height_eq_inf_minimalPrimes]
+      refine le_iInf₂ (fun p hp => ?_)
+      have := hp.isPrime
+      have hsub : Ideal.span (Set.range f) ≤ p := hp.le
+      obtain ⟨k0, k1, k2⟩ := key p hp.isPrime (fun i => hsub (Ideal.subset_span ⟨i, rfl⟩))
+      exact_mod_cast OMA.aux_height p k0 k1 k2
+  obtain ⟨l, hl⟩ := h ℚ 3 3 f (by norm_num) hI
+  -- but each pair lies in a principal ideal generated by a non-unit
+  have hpair : (Ideal.span (f '' {i | i ≠ l})).height ≤ 1 := by
+    have : ∃ g : MvPolynomial (Fin 3) ℚ, ¬ IsUnit g ∧ ∀ i, i ≠ l → g ∣ f i := by
+      fin_cases l
+      · refine ⟨c, hc, ?_⟩
+        intro i hi
         fin_cases i
         · exact absurd rfl hi
-        · exact Ideal.mem_span_singleton.mpr ⟨a * Z, by simp [f]; ring⟩
-        · exact Ideal.mem_span_singleton.mpr ⟨b * W, by simp [f]; ring⟩
-      · simp [c, a, b, Y, Z, W]
-    · refine height_le_one_of_le_eval_zero _ b ![0, -1, 0] ?_ ?_
-      · rw [Ideal.span_le]
-        rintro _ ⟨i, hi, rfl⟩
+        · exact ⟨a * X 1, hf1.trans (by ring)⟩
+        · exact ⟨b * X 2, hf2.trans (by ring)⟩
+      · refine ⟨b, hb, ?_⟩
+        intro i hi
         fin_cases i
-        · exact Ideal.mem_span_singleton.mpr ⟨a * Y, by simp [f]; ring⟩
+        · exact ⟨a * X 0, hf0.trans (by ring)⟩
         · exact absurd rfl hi
-        · exact Ideal.mem_span_singleton.mpr ⟨c * W, by simp [f]; ring⟩
-      · simp [b, a, Z, W]
-    · refine height_le_one_of_le_eval_zero _ a ![0, 0, -1] ?_ ?_
-      · rw [Ideal.span_le]
-        rintro _ ⟨i, hi, rfl⟩
+        · exact ⟨c * X 2, hf2.trans (by ring)⟩
+      · refine ⟨a, ha, ?_⟩
+        intro i hi
         fin_cases i
-        · exact Ideal.mem_span_singleton.mpr ⟨b * Y, by simp [f]; ring⟩
-        · exact Ideal.mem_span_singleton.mpr ⟨c * Z, by simp [f]; ring⟩
+        · exact ⟨b * X 0, hf0.trans (by ring)⟩
+        · exact ⟨c * X 1, hf1.trans (by ring)⟩
         · exact absurd rfl hi
-      · simp [a, W]
-  rw [hl] at hle1
-  norm_num at hle1
-
-end Mo251464Proof
-
-theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_251464.main) :=
-  Mo251464Proof.disproof
+    obtain ⟨g, hg, hdiv⟩ := this
+    refine le_trans (Ideal.height_mono ?_) (Ideal.height_span_singleton_le_one hg)
+    rw [Ideal.span_le]
+    rintro _ ⟨i, hi, rfl⟩
+    exact Ideal.mem_span_singleton.2 (hdiv i hi)
+  rw [hl] at hpair
+  have : (2 : ℕ) ≤ 1 := by exact_mod_cast hpair
+  omega
